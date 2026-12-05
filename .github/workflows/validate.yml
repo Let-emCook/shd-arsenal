@@ -1,0 +1,37 @@
+name: Arsenal validation and catalog freshness
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 12 * * 1'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node engine.test.cjs
+      - run: |
+          node -e "for(const p of ['gear','weapons','rules','specializations']) {const x=require('./catalog-'+p+'.json'); if(!Object.keys(x.files).length) throw Error(p); console.log(p,Object.keys(x.files).length)}"
+  freshness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare public upstream catalog
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          changed=[]
+          for part in ['gear','weapons','rules','specializations']:
+              with open('catalog-'+part+'.json') as f: data=json.load(f)
+              for path,old in data['files'].items():
+                  url='https://raw.githubusercontent.com/div2hub/game-data/HEAD/'+path
+                  with urllib.request.urlopen(url,timeout=30) as r: new=r.read().decode('utf-8')
+                  if new.replace('\r\n','\n')!=old.replace('\r\n','\n'): changed.append(path)
+          print('Changed upstream files:',changed)
+          if changed: raise SystemExit('Review required before importing changed data')
+          PY
